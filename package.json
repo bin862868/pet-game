@@ -1,0 +1,55 @@
+{
+  "name": "pet-game-desktop",
+  "version": "1.0.0",
+  "description": "宠物养成游戏桌面应用",
+  "main": "electron-app/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "cross-env NODE_ENV=development electron .",
+    "build": "electron-builder",
+    "build:win": "electron-builder --win",
+    "build:mac": "electron-builder --mac",
+    "build:linux": "electron-builder --linux"
+  },
+  "keywords": ["game", "pet", "desktop"],
+  "author": "Your Name",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^28.0.0",
+    "electron-builder": "^24.9.1",
+    "cross-env": "^7.0.3"
+  },
+  "build": {
+    "appId": "com.petgame.desktop",
+    "productName": "宠物养成游戏",
+    "directories": {
+      "output": "dist-electron-final-v3"
+    },
+    "files": [
+      "electron-app/**/*",
+      "pet-game-ui/dist/**/*",
+      "backend.jar",
+      "jre/**/*",
+      "!**/node_modules/**/*"
+    ],
+    "asarUnpack": [
+      "pet-game-ui/dist/**/*",
+      "backend.jar",
+      "jre/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}

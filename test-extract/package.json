@@ -1,0 +1,8 @@
+{
+  "name": "pet-game-desktop",
+  "version": "1.0.0",
+  "description": "宠物养成游戏桌面应用",
+  "main": "electron-app/main.js",
+  "author": "Your Name",
+  "license": "MIT"
+}
