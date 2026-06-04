@@ -28,6 +28,13 @@ public class ShootingGameService implements GameService {
 
     @Override
     public Map<String, Object> startNewGame() {
+        return startNewGame(null);
+    }
+    
+    /**
+     * 开始新游戏，支持自定义敌人名称
+     */
+    public Map<String, Object> startNewGame(String enemyName) {
         List<Map<String, Object>> enemies = new ArrayList<>();
         
         Map<String, Object> gameState = new HashMap<>();
@@ -42,6 +49,7 @@ public class ShootingGameService implements GameService {
         gameState.put("maxHealth", PLAYER_MAX_HEALTH);      // 最大血量
         gameState.put("damageTaken", 0);                    // 受到的总伤害
         gameState.put("lastUpdateTime", System.currentTimeMillis()); // 上次更新时间
+        gameState.put("enemyName", enemyName != null && !enemyName.isEmpty() ? enemyName : "小怪"); // 敌人名称
         
         return gameState;
     }
@@ -83,6 +91,7 @@ public class ShootingGameService implements GameService {
         List<Map<String, Object>> enemies = (List<Map<String, Object>>) gameState.get("enemies");
         
         boolean hit = false;
+        Map<String, Object> hitEnemy = null;
         Iterator<Map<String, Object>> iterator = enemies.iterator();
         
         while (iterator.hasNext()) {
@@ -96,7 +105,7 @@ public class ShootingGameService implements GameService {
             
             if (distance <= size / 2) {
                 // 击中敌人
-                iterator.remove();
+                hitEnemy = enemy;
                 hit = true;
                 
                 // 增加分数
@@ -107,8 +116,17 @@ public class ShootingGameService implements GameService {
                 int hits = (Integer) gameState.get("hits");
                 gameState.put("hits", hits + 1);
                 
+                // 标记为被击中（用于动画）
+                enemy.put("hit", true);
+                
                 break; // 一次只能击中一个敌人
             }
+        }
+        
+        if (hit && hitEnemy != null) {
+            // 延迟移除被击中的敌人（让前端播放动画）
+            String hitEnemyId = (String) hitEnemy.get("id");
+            gameState.put("lastHitEnemyId", hitEnemyId);
         }
         
         if (!hit) {
@@ -133,6 +151,13 @@ public class ShootingGameService implements GameService {
         
         int playerHealth = (Integer) gameState.get("playerHealth");
         Random random = new Random();
+        String lastHitEnemyId = (String) gameState.get("lastHitEnemyId");
+        
+        // 移除被击中的敌人（动画播放完毕后）
+        if (lastHitEnemyId != null) {
+            enemies.removeIf(enemy -> lastHitEnemyId.equals(enemy.get("id")) && (Boolean) enemy.getOrDefault("hit", false));
+            gameState.put("lastHitEnemyId", null);
+        }
         
         for (Map<String, Object> enemy : enemies) {
             double x = ((Number) enemy.get("x")).doubleValue();
@@ -207,6 +232,7 @@ public class ShootingGameService implements GameService {
         
         long lastSpawnTime = ((Number) gameState.get("lastSpawnTime")).longValue();
         long currentTime = System.currentTimeMillis();
+        String enemyName = (String) gameState.get("enemyName");
         
         // 检查是否到达生成时间
         if (currentTime - lastSpawnTime >= ENEMY_SPAWN_RATE && enemies.size() < MAX_ENEMIES) {
@@ -229,6 +255,8 @@ public class ShootingGameService implements GameService {
                 newEnemy.put("health", 1);  // 敌人血量
                 newEnemy.put("maxHealth", 1);
                 newEnemy.put("moveAngle", random.nextDouble() * 2 * Math.PI); // 随机移动角度
+                newEnemy.put("name", enemyName); // 敌人名称
+                newEnemy.put("hit", false); // 是否被击中
                 
                 enemies.add(newEnemy);
             }

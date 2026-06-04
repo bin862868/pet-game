@@ -121,8 +121,40 @@ function createWindow() {
   } else {
     // 生产环境：使用 resourcesPath 来定位 unpacked 的前端文件
     const indexPath = path.join(process.resourcesPath, 'app.asar.unpacked', 'pet-game-ui', 'dist', 'index.html');
+    console.log('========== 生产模式 ==========');
+    console.log('process.resourcesPath:', process.resourcesPath);
     console.log('加载前端文件:', indexPath);
+    
+    // 检查文件是否存在
+    const fs = require('fs');
+    if (!fs.existsSync(indexPath)) {
+      console.error('❌ 前端文件不存在:', indexPath);
+      console.log('尝试列出目录内容...');
+      try {
+        const dirPath = path.join(process.resourcesPath, 'app.asar.unpacked', 'pet-game-ui', 'dist');
+        const files = fs.readdirSync(dirPath);
+        console.log('目录内容:', files);
+      } catch (e) {
+        console.error('无法读取目录:', e.message);
+      }
+    } else {
+      console.log('✅ 前端文件存在');
+      const stats = fs.statSync(indexPath);
+      console.log('文件大小:', stats.size, 'bytes');
+    }
+    
+    // 监听加载事件
+    mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription) => {
+      console.error('❌ 页面加载失败:', errorCode, errorDescription);
+    });
+    
+    mainWindow.webContents.on('did-finish-load', () => {
+      console.log('✅ 页面加载成功');
+    });
+    
     mainWindow.loadFile(indexPath);
+    // 在生产环境也打开开发者工具以便调试
+    mainWindow.webContents.openDevTools();
   }
 
   mainWindow.on('closed', () => {

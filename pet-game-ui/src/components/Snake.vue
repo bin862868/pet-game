@@ -11,6 +11,10 @@
     <div class="score-board">
       <span>得分: {{ gameState?.score || 0 }}</span>
     </div>
+    
+    <div class="controls-hint">
+      <span> 使用 WASD 或方向键控制</span>
+    </div>
 
     <div class="grid" v-if="gameState" :style="gridStyle">
       <div 
@@ -46,6 +50,8 @@ const emit = defineEmits(['exit', 'gameWon'])
 
 const gameState = ref(null)
 let gameInterval = null
+let pendingDirection = null  // 待发送的方向
+const lastDirectionChange = ref(0)  // 上次方向改变时间
 
 const gridSize = 20
 const cellSize = 25
@@ -106,23 +112,39 @@ const startGame = async () => {
 const changeDirection = async (direction) => {
   if (!gameState.value || gameState.value.gameOver) return
   
+  // 立即更新本地方向，提高响应速度
+  const currentDir = gameState.value.direction
+  if (
+    (direction === 'UP' && currentDir !== 'DOWN') ||
+    (direction === 'DOWN' && currentDir !== 'UP') ||
+    (direction === 'LEFT' && currentDir !== 'RIGHT') ||
+    (direction === 'RIGHT' && currentDir !== 'LEFT')
+  ) {
+    // 本地立即更新方向
+    gameState.value.direction = direction
+    pendingDirection = direction
+    lastDirectionChange.value = Date.now()
+  }
+  
+  // 异步发送到后端（不阻塞UI）
   try {
-    const res = await fetch(`${API_BASE}/api/pet/game/move`, {
+    fetch(`${API_BASE}/api/pet/game/move`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ petId: props.petId, gameType: 'SNAKE', direction: direction })
-    })
-    
-    const data = await res.json()
-    if (data.code === 200) {
-      gameState.value = data.data
-      
-      if (gameState.value.gameOver) {
-        stopAutoMove()
+    }).then(res => res.json()).then(data => {
+      if (data.code === 200) {
+        gameState.value = data.data
+        
+        if (gameState.value.gameOver) {
+          stopAutoMove()
+        }
       }
-    }
+    }).catch(err => {
+      console.error('移动失败', err)
+    })
   } catch (err) {
-    console.error('移动失败', err)
+    console.error('发送请求失败', err)
   }
 }
 
@@ -142,12 +164,44 @@ const stopAutoMove = () => {
   }
 }
 
+// WASD 键盘控制
+const handleKeyDown = (event) => {
+  if (!gameState.value || gameState.value.gameOver) return
+  
+  let direction = null
+  switch(event.key.toLowerCase()) {
+    case 'w':
+    case 'arrowup':
+      direction = 'UP'
+      break
+    case 's':
+    case 'arrowdown':
+      direction = 'DOWN'
+      break
+    case 'a':
+    case 'arrowleft':
+      direction = 'LEFT'
+      break
+    case 'd':
+    case 'arrowright':
+      direction = 'RIGHT'
+      break
+  }
+  
+  if (direction) {
+    event.preventDefault()
+    changeDirection(direction)
+  }
+}
+
 onMounted(() => {
   startGame()
+  window.addEventListener('keydown', handleKeyDown)
 })
 
 onUnmounted(() => {
   stopAutoMove()
+  window.removeEventListener('keydown', handleKeyDown)
 })
 </script>
 
@@ -207,6 +261,15 @@ onUnmounted(() => {
   color: white;
   font-size: 24px;
   font-weight: bold;
+}
+
+.controls-hint {
+  margin-bottom: 10px;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 16px;
+  background: rgba(0, 0, 0, 0.3);
+  padding: 8px 16px;
+  border-radius: 8px;
 }
 
 .grid {

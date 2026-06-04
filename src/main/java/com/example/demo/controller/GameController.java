@@ -216,6 +216,7 @@ public class GameController {
     public Result<Map<String, Object>> startGame(@RequestBody Map<String, Object> request) {
         Long petId = ((Number) request.get("petId")).longValue();
         String gameType = (String) request.get("gameType");
+        String enemyName = (String) request.get("enemyName"); // 敌人名称
         
         Map<String, Object> gameState;
         switch (gameType) {
@@ -229,7 +230,7 @@ public class GameController {
                 gameState = snakeService.startNewGame();
                 break;
             case "SHOOTING":
-                gameState = shootingGameService.startNewGame();
+                gameState = shootingGameService.startNewGame(enemyName);
                 break;
             case "MINESWEEPER":
             default:

@@ -99,19 +99,20 @@ const showGame = ref(false)
 const currentGame = ref('')
 const petDisplayRef = ref(null)
 const showSettings = ref(false)
-const serverUrl = ref(getApiBase())
 
 // 从 localStorage 读取 API 地址，默认为 localhost
 const getApiBase = () => {
   const saved = localStorage.getItem('api_base_url')
   return saved || 'http://localhost:8093'
 }
-const API_BASE = ref(getApiBase())
+
+const serverUrl = ref(getApiBase())
+const API_BASE = getApiBase()  // 不需要ref，直接使用字符串
 
 // 保存 API 地址
 const saveApiBase = (url) => {
   localStorage.setItem('api_base_url', url)
-  API_BASE.value = url
+  API_BASE = url  // 直接赋值，不需要.value
 }
 
 // 保存服务器 URL

@@ -1,5 +1,26 @@
 <template>
   <div class="shooting-container">
+    <!-- 敌人名称输入对话框 -->
+    <div v-if="showNameInput" class="name-input-overlay" @click.self="showNameInput = false">
+      <div class="name-input-dialog">
+        <h2>🎯 输入你讨厌的人的名字</h2>
+        <p class="hint">这个名字会出现在怪物身上，击败它们！</p>
+        <input 
+          v-model="enemyName" 
+          type="text" 
+          placeholder="输入名字..."
+          class="name-input"
+          @keyup.enter="startGameWithName"
+          maxlength="20"
+          ref="nameInputRef"
+        />
+        <div class="dialog-buttons">
+          <button @click="startGameWithName" class="btn-start">开始游戏</button>
+          <button @click="startGameWithDefault" class="btn-default">使用默认名字</button>
+        </div>
+      </div>
+    </div>
+    
     <div class="game-header">
       <button @click="startGame" class="btn-new-game">🔄 新游戏</button>
       <button @click="$emit('exit')" class="btn-exit">🚪 退出</button>
@@ -34,7 +55,7 @@
         v-for="enemy in gameState?.enemies || []" 
         :key="enemy.id"
         class="enemy"
-        :class="{ 'enemy-hit': hitEnemies.includes(enemy.id) }"
+        :class="{ 'enemy-hit': hitEnemies.includes(enemy.id), 'enemy-dying': enemy.hit }"
         :style="{
           left: enemy.x + '%',
           top: enemy.y + '%',
@@ -44,9 +65,21 @@
         }"
       >
         <span class="enemy-emoji">👾</span>
+        <span class="enemy-name">{{ enemy.name || '小怪' }}</span>
         <div class="enemy-health">
           <div class="health-bar" :style="{ width: (enemy.health / enemy.maxHealth * 100) + '%' }"></div>
         </div>
+      </div>
+
+      <!-- 击败特效 -->
+      <div 
+        v-for="effect in defeatEffects" 
+        :key="effect.id"
+        class="defeat-effect"
+        :style="{ left: effect.x + '%', top: effect.y + '%' }"
+      >
+        <div class="explosion">💥</div>
+        <div class="defeat-text">击败！</div>
       </div>
 
       <!-- 射击特效 -->
@@ -89,7 +122,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 
 const API_BASE = 'http://localhost:8093';
 
@@ -105,14 +138,20 @@ const crosshairY = ref(50)
 const gameArea = ref(null)
 let updateInterval = null
 
+// 敌人名称输入
+const showNameInput = ref(true)
+const enemyName = ref('')
+const nameInputRef = ref(null)
+
 // 新增状态
 const combo = ref(0)           // 连击数
 const maxCombo = ref(0)        // 最高连击
-const hitEnemies = ref([])     // 被击中的敌人ID列表
+const hitEnemies = ref([])     // 被击中的敌人 ID 列表
 const shootEffects = ref([])   // 射击特效
 const floatingScores = ref([]) // 浮动得分
+const defeatEffects = ref([])  // 击败特效
 const scoreBump = ref(false)   // 得分动画
-const effectIdCounter = ref(0) // 特效ID计数器
+const effectIdCounter = ref(0) // 特效 ID 计数器
 
 const timeLeft = computed(() => {
   return gameState.value?.timeLeft || 60
@@ -161,22 +200,57 @@ const rewardCoins = computed(() => {
 })
 
 const startGame = async () => {
+  // 显示名称输入对话框
+  showNameInput.value = true
+  enemyName.value = ''
+  
+  // 聚焦输入框
+  await nextTick()
+  if (nameInputRef.value) {
+    nameInputRef.value.focus()
+  }
+}
+
+const startGameWithName = async () => {
+  if (!enemyName.value.trim()) {
+    return
+  }
+  
+  showNameInput.value = false
+  await startGameWithEnemyName(enemyName.value.trim())
+}
+
+const startGameWithDefault = async () => {
+  showNameInput.value = false
+  await startGameWithEnemyName(null)
+}
+
+const startGameWithEnemyName = async (name) => {
   // 重置状态
   combo.value = 0
   maxCombo.value = 0
   hitEnemies.value = []
   shootEffects.value = []
   floatingScores.value = []
+  defeatEffects.value = []
+  
+  console.log('开始射击游戏，敌人名称:', name)
   
   try {
     const res = await fetch(`${API_BASE}/api/pet/game/start`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ petId: props.petId, gameType: 'SHOOTING' })
+      body: JSON.stringify({ 
+        petId: props.petId, 
+        gameType: 'SHOOTING',
+        enemyName: name || null  // 确保发送null而不是undefined
+      })
     })
     const data = await res.json()
+    console.log('游戏状态返回:', data)
     if (data.code === 200) {
       gameState.value = data.data
+      console.log('敌人名称已设置:', gameState.value.enemyName)
       startUpdateLoop()
     }
   } catch (err) {
@@ -230,6 +304,9 @@ const shoot = async (targetX, targetY) => {
           maxCombo.value = combo.value
         }
         
+        // 添加击败特效
+        addDefeatEffect(targetX, targetY)
+        
         // 添加浮动得分（绿色）
         addFloatingScore(targetX, targetY, `+${scoreDiff}`, 'positive')
         
@@ -244,12 +321,12 @@ const shoot = async (targetX, targetY) => {
         addFloatingScore(targetX, targetY, `${scoreDiff}`, 'negative')
       }
       
-      gameState.value = res.data.data
+      gameState.value = data.data
       
       // 检查游戏是否结束
       if (gameState.value.gameOver) {
         stopUpdateLoop()
-        emit('gameWon', res.data.data.currentCoins || 0)
+        emit('gameWon', data.data.currentCoins || 0)
       }
     }
   } catch (err) {
@@ -261,10 +338,20 @@ const addFloatingScore = (x, y, text, type) => {
   const id = effectIdCounter.value++
   floatingScores.value.push({ id, x, y, text, type })
   
-  // 1秒后移除
+  // 1 秒后移除
   setTimeout(() => {
     floatingScores.value = floatingScores.value.filter(f => f.id !== id)
   }, 1000)
+}
+
+const addDefeatEffect = (x, y) => {
+  const id = effectIdCounter.value++
+  defeatEffects.value.push({ id, x, y })
+  
+  // 1.5 秒后移除
+  setTimeout(() => {
+    defeatEffects.value = defeatEffects.value.filter(e => e.id !== id)
+  }, 1500)
 }
 
 const startUpdateLoop = () => {
@@ -313,7 +400,8 @@ const handleMouseMove = (event) => {
 }
 
 onMounted(() => {
-  startGame()
+  // 游戏挂载时显示名称输入对话框
+  showNameInput.value = true
   window.addEventListener('mousemove', handleMouseMove)
 })
 
@@ -335,6 +423,91 @@ onUnmounted(() => {
   flex-direction: column;
   z-index: 1000;
   overflow: hidden;
+}
+
+/* 名称输入对话框 */
+.name-input-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.8);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 2000;
+}
+
+.name-input-dialog {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  padding: 40px;
+  border-radius: 20px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  text-align: center;
+  max-width: 500px;
+  width: 90%;
+}
+
+.name-input-dialog h2 {
+  color: white;
+  margin-bottom: 15px;
+  font-size: 28px;
+}
+
+.hint {
+  color: rgba(255, 255, 255, 0.9);
+  margin-bottom: 25px;
+  font-size: 16px;
+}
+
+.name-input {
+  width: 100%;
+  padding: 15px;
+  font-size: 20px;
+  border: 3px solid rgba(255, 255, 255, 0.3);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.9);
+  margin-bottom: 20px;
+  text-align: center;
+  outline: none;
+  transition: border-color 0.3s;
+}
+
+.name-input:focus {
+  border-color: #FFD700;
+}
+
+.dialog-buttons {
+  display: flex;
+  gap: 15px;
+  justify-content: center;
+}
+
+.btn-start, .btn-default {
+  padding: 12px 30px;
+  border: none;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+  transition: all 0.3s;
+}
+
+.btn-start {
+  background: linear-gradient(135deg, #FFD700, #FFA500);
+  color: #333;
+}
+
+.btn-default {
+  background: rgba(255, 255, 255, 0.2);
+  color: white;
+  border: 2px solid rgba(255, 255, 255, 0.5);
+}
+
+.btn-start:hover, .btn-default:hover {
+  transform: scale(1.05);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
 }
 
 .game-header {
@@ -550,6 +723,26 @@ onUnmounted(() => {
   filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.3));
 }
 
+.enemy-name {
+  position: absolute;
+  bottom: -20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #FFD700;
+  font-size: 12px;
+  font-weight: bold;
+  white-space: nowrap;
+  text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8), 0 0 10px rgba(255, 215, 0, 0.5);
+  animation: nameGlow 1s infinite alternate;
+  pointer-events: none;
+  z-index: 10;
+}
+
+@keyframes nameGlow {
+  from { text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8); }
+  to { text-shadow: 2px 2px 8px rgba(255, 215, 0, 0.8), 0 0 10px rgba(255, 215, 0, 0.5); }
+}
+
 @keyframes enemyFloat {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-10px); }
@@ -594,6 +787,52 @@ onUnmounted(() => {
   0% { transform: translate(-50%, -50%) scale(0); opacity: 1; }
   50% { transform: translate(-50%, -50%) scale(1.5); opacity: 0.8; }
   100% { transform: translate(-50%, -50%) scale(2); opacity: 0; }
+}
+
+/* 击败特效 */
+.defeat-effect {
+  position: absolute;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  z-index: 100;
+  text-align: center;
+}
+
+.explosion {
+  font-size: 60px;
+  animation: explode 1s ease-out forwards;
+}
+
+.defeat-text {
+  font-size: 28px;
+  font-weight: bold;
+  color: #FFD700;
+  text-shadow: 2px 2px 8px rgba(255, 215, 0, 0.8), 0 0 20px rgba(255, 215, 0, 0.5);
+  animation: defeatText 1.5s ease-out forwards;
+  margin-top: -10px;
+}
+
+@keyframes explode {
+  0% { transform: scale(0) rotate(0deg); opacity: 1; }
+  50% { transform: scale(2) rotate(180deg); opacity: 0.8; }
+  100% { transform: scale(3) rotate(360deg); opacity: 0; }
+}
+
+@keyframes defeatText {
+  0% { transform: scale(0); opacity: 0; }
+  20% { transform: scale(1.5); opacity: 1; }
+  80% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(0.8) translateY(-30px); opacity: 0; }
+}
+
+.enemy-dying {
+  animation: enemyDying 0.5s ease-out forwards;
+}
+
+@keyframes enemyDying {
+  0% { transform: translate(-50%, -50%) scale(1); filter: brightness(1); }
+  50% { transform: translate(-50%, -50%) scale(1.5) rotate(180deg); filter: brightness(2) hue-rotate(90deg); }
+  100% { transform: translate(-50%, -50%) scale(0) rotate(360deg); filter: brightness(3); opacity: 0; }
 }
 
 .floating-score {

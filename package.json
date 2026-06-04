@@ -23,7 +23,7 @@
     "appId": "com.petgame.desktop",
     "productName": "宠物养成游戏",
     "directories": {
-      "output": "dist-electron-final-v3"
+      "output": "dist-electron-v4"
     },
     "files": [
       "electron-app/**/*",
